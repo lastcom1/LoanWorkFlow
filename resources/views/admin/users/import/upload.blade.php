@@ -8,9 +8,9 @@
 @endsection
 @section('content')
 <div class="panel">
-<p class="help">Upload the NNMFB Loan Portal user export. Required header: <code>name,email,phone,role,branch,staff_id,officer_code,status</code>. CSV only — this portal does not include a spreadsheet library, so <code>.xlsx</code> and <code>.xls</code> are rejected.</p>
+<p class="help">Upload the NNMFB Loan Portal user export. The header must be exactly <code>name,email,phone,role,branch,staff_id,officer_code,status</code>. The file is UTF-8 CSV (a leading BOM is removed). CSV only — this portal does not include a spreadsheet library, so <code>.xlsx</code> and <code>.xls</code> are rejected.</p>
 <p class="help">Nothing is created on upload. The next screen classifies every row. People are created only after you confirm, using the same onboarding as Add user: a generated temporary password, a welcome email sent immediately (not queued), and a required password change on first sign-in. The temporary password is never shown here.</p>
-<p class="help">Rows with status inactive, disabled, no, or 0 are skipped. They are not created and no welcome email is sent. Empty status is an error. Active values are active, enabled, yes, and 1. Branches match by name, ignoring case. <code>officer_code</code> is shown in the preview and the report only — this portal has no officer-code field, so it is not saved. <code>staff_id</code> is saved.</p>
+<p class="help"><code>role</code> is one or more loan-portal role names, separated by commas. <code>status</code> is <code>active</code> or <code>inactive</code>. Inactive rows are skipped: they are not created and no welcome email is sent. Any other status is an error. Branches match by name, ignoring case. <code>officer_code</code> is shown in the preview and the report only — this portal has no officer-code field, so it is not saved. <code>staff_id</code> is saved.</p>
 <form method="POST" action="{{ route('admin.users.import.store') }}" enctype="multipart/form-data" class="form-grid">
 @csrf
 <div class="full">

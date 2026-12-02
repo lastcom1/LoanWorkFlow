@@ -55,8 +55,28 @@ class UserImportService
         'welcome_email',
     ];
 
-    /** Posted map value: leave these rows out of the import. */
+    /** Posted map value: ignore this loan-portal role. */
     public const ROLE_SKIP = '__skip__';
+
+    /**
+     * Loan-portal Spatie role => portal role it clearly corresponds to.
+     * Null means there is no clear portal role, so the dropdown starts on skip.
+     * super_admin is listed so it is recognized, and is never used as a default.
+     *
+     * @var array<string, ?string>
+     */
+    public const LOAN_PORTAL_ROLES = [
+        'super_admin' => 'super_admin',
+        'admin' => 'admin',
+        'relationship_manager' => null,
+        'supervisor' => 'supervisor',
+        'enterprise_risk' => null,
+        'audit' => 'auditor',
+        'md_ceo' => 'md_ceo',
+        'fincon' => null,
+        'disbursement_officer' => null,
+        'customer_service_officer' => null,
+    ];
 
     public const MAX_ROWS = 1000;
 
@@ -115,20 +135,16 @@ class UserImportService
             throw new InvalidArgumentException('The file is empty. Expected header: '.implode(',', self::HEADERS));
         }
 
-        $header = array_map(fn ($cell) => strtolower(trim((string) $cell)), $header);
-        $header = array_values(array_filter($header, fn ($cell) => $cell !== ''));
-        if (count($header) !== count(array_unique($header))) {
+        $header = array_map(function ($cell) {
+            $cell = preg_replace('/^\xEF\xBB\xBF/', '', (string) $cell) ?? (string) $cell;
+
+            return strtolower(trim($cell));
+        }, $header);
+        if ($header !== self::HEADERS) {
             fclose($handle);
-            throw new InvalidArgumentException('The header row contains a duplicate column name.');
+            throw new InvalidArgumentException('The header row must be exactly: '.implode(',', self::HEADERS));
         }
 
-        $missing = array_values(array_diff(self::HEADERS, $header));
-        if ($missing !== []) {
-            fclose($handle);
-            throw new InvalidArgumentException('Missing column(s): '.implode(', ', $missing).'. Expected header: '.implode(',', self::HEADERS));
-        }
-
-        $index = array_flip($header);
         $rows = [];
         $line = 1;
         while (($data = fgetcsv($handle)) !== false) {
@@ -137,14 +153,19 @@ class UserImportService
                 continue;
             }
 
-            $record = ['row_number' => $line];
+            if (count($data) < count(self::HEADERS)) {
+                fclose($handle);
+                throw new InvalidArgumentException('Row '.$line.' does not have enough columns. Expected '.implode(',', self::HEADERS).'.');
+            }
+
+            $record = $this->fieldsFromCsvRecord($data);
+            $record['row_number'] = $line;
             $blank = true;
             foreach (self::HEADERS as $column) {
-                $value = trim((string) ($data[$index[$column]] ?? ''));
-                if ($value !== '') {
+                if ($record[$column] !== '') {
                     $blank = false;
+                    break;
                 }
-                $record[$column] = $value;
             }
             if ($blank) {
                 continue;
@@ -163,6 +184,43 @@ class UserImportService
         }
 
         return $rows;
+    }
+
+    /**
+     * The role column may contain commas. Extra CSV fields are the unquoted
+     * pieces of that column; branch, staff_id, officer_code, and status stay at the end.
+     *
+     * @param  list<string|null>  $data
+     * @return array{name: string, email: string, phone: string, role: string, branch: string, staff_id: string, officer_code: string, status: string}
+     */
+    private function fieldsFromCsvRecord(array $data): array
+    {
+        $data = array_map(fn ($cell) => trim((string) $cell), $data);
+        $roleParts = array_slice($data, 3, count($data) - 7);
+
+        return [
+            'name' => $data[0],
+            'email' => $data[1],
+            'phone' => $data[2],
+            'role' => implode(',', $roleParts),
+            'branch' => $data[count($data) - 4],
+            'staff_id' => $data[count($data) - 3],
+            'officer_code' => $data[count($data) - 2],
+            'status' => $data[count($data) - 1],
+        ];
+    }
+
+    /**
+     * @return array<string, ?string>
+     */
+    private function loanPortalMap(): array
+    {
+        $map = [];
+        foreach (self::LOAN_PORTAL_ROLES as $name => $target) {
+            $map[$this->normalizeRole($name)] = $target;
+        }
+
+        return $map;
     }
 
     public function normalizeRole(string $value): string
@@ -197,8 +255,79 @@ class UserImportService
     }
 
     /**
+     * Portal role to pre-select for one loan-portal Spatie role name.
+     * Unknown names, names with no clear portal role, and super_admin all start on skip.
+     * This never returns super_admin.
+     *
+     * @param  list<string>  $assignable
+     */
+    public function defaultRoleChoice(string $incomingRaw, array $assignable): string
+    {
+        $key = $this->normalizeRole($incomingRaw);
+        $known = $this->loanPortalMap();
+        if (! array_key_exists($key, $known)) {
+            return self::ROLE_SKIP;
+        }
+
+        $target = $known[$key];
+        if ($target === null || $target === User::ROLE_SUPER_ADMIN) {
+            return self::ROLE_SKIP;
+        }
+        if (! in_array($target, $assignable, true)) {
+            return self::ROLE_SKIP;
+        }
+
+        return $target;
+    }
+
+    /**
+     * Split a role cell into unique Spatie role names. Commas separate multiple roles.
+     *
+     * @return list<array{raw: string, key: string}>
+     */
+    public function roleTokens(string $role): array
+    {
+        $tokens = [];
+        foreach (preg_split('/\s*,\s*/', $role) ?: [] as $part) {
+            $part = trim($part);
+            $key = $this->normalizeRole($part);
+            if ($key === '' || isset($tokens[$key])) {
+                continue;
+            }
+            $tokens[$key] = ['raw' => $part, 'key' => $key];
+        }
+
+        return array_values($tokens);
+    }
+
+    /**
+     * @param  list<string>  $assignable
+     */
+    public function roleHint(string $incomingRaw, array $assignable): string
+    {
+        $key = $this->normalizeRole($incomingRaw);
+        $known = $this->loanPortalMap();
+        if (! array_key_exists($key, $known) || $known[$key] === null) {
+            return 'No clear portal role. Left on skip until you choose one.';
+        }
+
+        $target = $known[$key];
+        if ($target === User::ROLE_SUPER_ADMIN) {
+            return 'Left on skip. Super Admin is never selected automatically.';
+        }
+
+        $label = User::roleOptions()[$target] ?? $target;
+        if (! in_array($target, $assignable, true)) {
+            return 'Corresponds to '.$label.', which you cannot assign. Left on skip.';
+        }
+
+        return 'Pre-filled as '.$label.'.';
+    }
+
+    /**
      * Default a loan-portal role label onto a portal role when the names match.
      * Returns null when nothing matches, or when more than one role matches.
+     * Not used to pre-fill the import: loan-portal names use defaultRoleChoice().
      *
      * @param  list<string>  $allowedRoles
      */
@@ -275,26 +404,24 @@ class UserImportService
 
         $distinct = [];
         foreach ($rows as $row) {
-            $rawRole = trim((string) ($row['role'] ?? ''));
-            $norm = $this->normalizeRole($rawRole);
-            if ($norm === '') {
-                continue;
+            foreach ($this->roleTokens((string) ($row['role'] ?? '')) as $token) {
+                if (! isset($distinct[$token['key']])) {
+                    $distinct[$token['key']] = ['label' => $token['raw'], 'count' => 0];
+                }
+                $distinct[$token['key']]['count']++;
             }
-            if (! isset($distinct[$norm])) {
-                $distinct[$norm] = ['label' => $rawRole, 'count' => 0];
-            }
-            $distinct[$norm]['count']++;
         }
 
         $resolvedMap = [];
         $roleChoices = [];
         foreach ($distinct as $norm => $meta) {
-            $suggestion = $this->suggestedRole($meta['label'], $assignable);
-            $anySuggestion = $this->suggestedRole($meta['label'], array_keys(User::roleOptions()));
             if (array_key_exists($norm, $roleMap)) {
                 $choice = (string) $roleMap[$norm];
             } else {
-                $choice = $suggestion ?? '';
+                $choice = $this->defaultRoleChoice($meta['label'], $assignable);
+            }
+            if ($choice === User::ROLE_SUPER_ADMIN && ! array_key_exists($norm, $roleMap)) {
+                $choice = self::ROLE_SKIP;
             }
             if ($choice !== self::ROLE_SKIP && $choice !== '' && ! in_array($choice, $assignable, true)) {
                 $choice = '';
@@ -306,11 +433,7 @@ class UserImportService
                 'input' => $this->roleInputKey($norm),
                 'count' => $meta['count'],
                 'selected' => $choice,
-                'suggestion' => $suggestion,
-                'suggestion_label' => $suggestion ? (User::roleOptions()[$suggestion] ?? $suggestion) : null,
-                'blocked_label' => ($anySuggestion && ! in_array($anySuggestion, $assignable, true))
-                    ? (User::roleOptions()[$anySuggestion] ?? $anySuggestion)
-                    : null,
+                'hint' => $this->roleHint($meta['label'], $assignable),
             ];
         }
 
@@ -322,19 +445,10 @@ class UserImportService
 
         foreach ($rows as $source) {
             $row = $this->blankRow($source);
-            $normRole = $this->normalizeRole($row['role']);
-            $choiceMeta = null;
-            foreach ($roleChoices as $meta) {
-                if ($meta['key'] === $normRole) {
-                    $choiceMeta = $meta;
-                    break;
-                }
-            }
 
             $decision = $this->decideRow(
                 $row,
-                $resolvedMap[$normRole] ?? '',
-                $choiceMeta,
+                $resolvedMap,
                 $branches,
                 $fallback,
                 $existingEmails,
@@ -556,7 +670,7 @@ class UserImportService
 
     /**
      * @param  array<string, mixed>  $row
-     * @param  array<string, mixed>|null  $choiceMeta
+     * @param  array<string, string>  $resolvedMap
      * @param  array<string, bool>  $existingEmails
      * @param  array<string, bool>  $existingStaff
      * @param  array<string, int>  $seenEmails
@@ -566,8 +680,7 @@ class UserImportService
      */
     private function decideRow(
         array $row,
-        string $choice,
-        ?array $choiceMeta,
+        array $resolvedMap,
         $branches,
         ?Branch $fallback,
         array $existingEmails,
@@ -621,22 +734,15 @@ class UserImportService
             return $this->finish($row, 'error', 'Officer code is too long.');
         }
 
-        if ($row['role'] === '') {
-            return $this->finish($row, 'error', 'Role is missing.');
-        }
-        if ($choice === self::ROLE_SKIP) {
-            return $this->finish($row, 'skipped', 'Role "'.$row['role'].'" was skipped.');
-        }
-        if ($choice === '') {
-            $blocked = $choiceMeta['blocked_label'] ?? null;
-            $reason = $blocked
-                ? 'Role "'.$row['role'].'" matches '.$blocked.', which you cannot assign. Choose another role or skip these rows.'
-                : 'Unknown role "'.$row['role'].'". Choose a portal role or skip these rows.';
-
-            return $this->finish($row, 'error', $reason);
+        $roleDecision = $this->resolveRowRole($row['role'], $resolvedMap);
+        if ($roleDecision['outcome'] !== 'ok') {
+            return $this->finish($row, $roleDecision['outcome'], $roleDecision['reason']);
         }
 
-        $row['mapped_role'] = $choice;
+        $row['mapped_role'] = $roleDecision['mapped_role'];
+        if ($roleDecision['reason'] !== '') {
+            $row['reason'] = trim($row['reason'].' '.$roleDecision['reason']);
+        }
 
         $branchRaw = $row['branch'];
         if ($branchRaw !== '') {
@@ -649,7 +755,7 @@ class UserImportService
                 if ($fallback) {
                     $row['branch_id'] = $fallback->id;
                     $row['resolved_branch'] = $fallback->name;
-                    $row['reason'] = 'Branch "'.$branchRaw.'" was not found; using '.$fallback->name.'.';
+                    $row['reason'] = trim($row['reason'].' Branch "'.$branchRaw.'" was not found; using '.$fallback->name.'.');
                 } else {
                     return $this->finish($row, 'error', 'Unknown branch "'.$branchRaw.'". Choose a fallback branch or fix the file.');
                 }
@@ -711,6 +817,75 @@ class UserImportService
         return $row;
     }
 
+    /**
+     * This portal stores one role per person. Skipped loan-portal roles are ignored.
+     * A row with no remaining role is skipped. Two different portal roles is an error.
+     *
+     * @param  array<string, string>  $resolvedMap
+     * @return array{outcome: string, reason: string, mapped_role: string}
+     */
+    private function resolveRowRole(string $role, array $resolvedMap): array
+    {
+        $tokens = $this->roleTokens($role);
+        if ($tokens === []) {
+            return ['outcome' => 'error', 'reason' => 'Role is missing.', 'mapped_role' => ''];
+        }
+
+        $portalRoles = [];
+        $skipped = [];
+        $unmapped = [];
+        foreach ($tokens as $token) {
+            $choice = $resolvedMap[$token['key']] ?? self::ROLE_SKIP;
+            if ($choice === '') {
+                $unmapped[] = $token['raw'];
+
+                continue;
+            }
+            if ($choice === self::ROLE_SKIP) {
+                $skipped[] = $token['raw'];
+
+                continue;
+            }
+            $portalRoles[$choice][] = $token['raw'];
+        }
+
+        if ($unmapped !== []) {
+            return [
+                'outcome' => 'error',
+                'reason' => 'Role "'.implode(', ', $unmapped).'" is not mapped. Choose a portal role or skip it.',
+                'mapped_role' => '',
+            ];
+        }
+
+        if ($portalRoles === []) {
+            return [
+                'outcome' => 'skipped',
+                'reason' => 'Role "'.implode(', ', $skipped).'" was skipped.',
+                'mapped_role' => '',
+            ];
+        }
+
+        if (count($portalRoles) > 1) {
+            $parts = [];
+            foreach ($portalRoles as $portalRole => $incoming) {
+                $parts[] = implode(', ', $incoming).' → '.(User::roleOptions()[$portalRole] ?? $portalRole);
+            }
+
+            return [
+                'outcome' => 'error',
+                'reason' => 'This row maps to more than one portal role ('.implode('; ', $parts).'). Skip the extra loan-portal roles or map them to the same role. This portal keeps one role per person.',
+                'mapped_role' => '',
+            ];
+        }
+
+        $mapped = (string) array_key_first($portalRoles);
+        $reason = $skipped === []
+            ? ''
+            : 'Ignored loan-portal role '.implode(', ', $skipped).' (left on skip).';
+
+        return ['outcome' => 'ok', 'reason' => $reason, 'mapped_role' => $mapped];
+    }
+
     private function emailProblem(string $email): ?string
     {
         if ($email === '') {
@@ -731,10 +906,10 @@ class UserImportService
         if ($value === '') {
             return 'missing';
         }
-        if (in_array($value, ['active', 'enabled', 'yes', 'y', '1', 'true'], true)) {
+        if ($value === 'active') {
             return 'active';
         }
-        if (in_array($value, ['inactive', 'disabled', 'no', 'n', '0', 'false', 'deactivated'], true)) {
+        if ($value === 'inactive') {
             return 'inactive';
         }
 

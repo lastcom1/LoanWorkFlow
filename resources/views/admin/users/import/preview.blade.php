@@ -18,7 +18,7 @@
 
 <div class="panel">
 <h2>Role mapping</h2>
-<p class="help">Loan portal role names are mapped here. A name that matches a role you can assign is selected for you. Unknown roles stay errors until you pick a portal role or skip them. Skipping does not create those people. You can only assign roles you are already allowed to assign on Add user.</p>
+<p class="help">Each loan-portal role name is mapped here. A comma-separated cell is several roles for one person, and this portal keeps a single role. <code>admin</code>, <code>supervisor</code>, <code>md_ceo</code>, and <code>audit</code> (Auditor) are pre-filled when you can assign them. Every other name, including <code>super_admin</code>, starts on Skip. Super Admin is never selected automatically. A row is created from the roles you map. If those mappings point at more than one portal role, the row stays an error until you skip the extras or point them at the same role.</p>
 @if($classified['roles'] === [])
 <p class="help">No role values were found in the file.</p>
 @else
@@ -33,16 +33,12 @@
 <td>
 <select name="role_map[{{ $role['input'] }}]">
 <option value="" @selected($role['selected'] === '')>Not mapped — leave those rows as errors</option>
-<option value="{{ \App\Services\UserImportService::ROLE_SKIP }}" @selected($role['selected'] === \App\Services\UserImportService::ROLE_SKIP)>Skip these rows</option>
+<option value="{{ \App\Services\UserImportService::ROLE_SKIP }}" @selected($role['selected'] === \App\Services\UserImportService::ROLE_SKIP)>Skip this role</option>
 @foreach($roleOptions as $value => $label)
 <option value="{{ $value }}" @selected($role['selected'] === $value)>{{ $label }}</option>
 @endforeach
 </select>
-@if($role['suggestion_label'])
-<div class="help">Name matches {{ $role['suggestion_label'] }}.</div>
-@elseif($role['blocked_label'])
-<div class="help">Name matches {{ $role['blocked_label'] }}, which you cannot assign.</div>
-@endif
+<div class="help">{{ $role['hint'] }}</div>
 </td>
 </tr>
 @endforeach

@@ -25,25 +25,31 @@ class UserImportTest extends TestCase
         $this->seed(RoleSeeder::class);
     }
 
-    public function test_role_names_match_portal_roles_and_do_not_collapse_admin_into_super_admin(): void
+    public function test_loan_portal_roles_default_to_clear_matches_and_never_to_super_admin(): void
     {
         $service = app(UserImportService::class);
         $all = array_keys(User::roleOptions());
 
-        $this->assertSame('ft_officer', $service->suggestedRole('Fund Transfer Officer', $all));
-        $this->assertSame('ft_officer', $service->suggestedRole('ft_officer', User::OPERATIONAL_ROLES));
-        $this->assertSame('supervisor', $service->suggestedRole('Head of Operations', User::OPERATIONAL_ROLES));
-        $this->assertSame('submitter', $service->suggestedRole('Branch Staff', User::OPERATIONAL_ROLES));
-        $this->assertSame('submitter', $service->suggestedRole('Branch Staff / Submitter', User::OPERATIONAL_ROLES));
-        $this->assertSame('auditor', $service->suggestedRole('Auditor', User::OPERATIONAL_ROLES));
-        $this->assertSame('auditor', $service->suggestedRole('Auditor (Read-only)', $all));
-        $this->assertSame('md_ceo', $service->suggestedRole('MD / CEO', $all));
-        $this->assertSame('md_ceo', $service->suggestedRole('CEO', $all));
-        $this->assertSame('admin', $service->suggestedRole('Admin', $all));
-        $this->assertSame('super_admin', $service->suggestedRole('Super Admin', $all));
-        $this->assertNull($service->suggestedRole('Admin', ['super_admin']));
-        $this->assertNull($service->suggestedRole('Admin', User::OPERATIONAL_ROLES));
-        $this->assertNull($service->suggestedRole('Loan Officer', $all));
+        $this->assertSame('admin', $service->defaultRoleChoice('admin', $all));
+        $this->assertSame('supervisor', $service->defaultRoleChoice('supervisor', $all));
+        $this->assertSame('md_ceo', $service->defaultRoleChoice('md_ceo', $all));
+        $this->assertSame('auditor', $service->defaultRoleChoice('audit', $all));
+
+        foreach ([
+            'super_admin',
+            'relationship_manager',
+            'enterprise_risk',
+            'fincon',
+            'disbursement_officer',
+            'customer_service_officer',
+            'Loan Officer',
+        ] as $incoming) {
+            $this->assertSame(UserImportService::ROLE_SKIP, $service->defaultRoleChoice($incoming, $all), $incoming);
+            $this->assertNotSame('super_admin', $service->defaultRoleChoice($incoming, $all));
+        }
+
+        $this->assertSame(UserImportService::ROLE_SKIP, $service->defaultRoleChoice('admin', User::OPERATIONAL_ROLES));
+        $this->assertSame(UserImportService::ROLE_SKIP, $service->defaultRoleChoice('super_admin', User::OPERATIONAL_ROLES));
     }
 
     public function test_preview_classifies_new_skipped_and_error_rows(): void
@@ -57,20 +63,20 @@ class UserImportTest extends TestCase
         $existing->assignRole('submitter');
 
         $file = $this->csv([
-            ['New Person', 'new.person@nnmfb.test', '08030000001', 'submitter', 'victoria island', 'ST-NEW', 'OC-NEW', 'active'],
-            ['Already There', 'already.there@nnmfb.test', '08030000002', 'submitter', 'Victoria Island', 'ST-OTHER', 'OC-2', 'active'],
-            ['Bad Email', 'not-an-email', '08030000003', 'submitter', 'Victoria Island', 'ST-BAD', 'OC-3', 'active'],
-            ['', 'missing.name@nnmfb.test', '08030000004', 'submitter', 'Victoria Island', 'ST-NONAME', 'OC-4', 'active'],
-            ['Dup First', 'dup.file@nnmfb.test', '08030000005', 'submitter', 'Victoria Island', 'ST-D1', 'OC-5', 'active'],
-            ['Dup Second', 'Dup.File@nnmfb.test', '08030000006', 'submitter', 'Victoria Island', 'ST-D2', 'OC-6', 'active'],
-            ['Loan Person', 'loan.officer@nnmfb.test', '08030000007', 'Loan Officer', 'Victoria Island', 'ST-LOAN', 'OC-7', 'active'],
-            ['Unknown Branch', 'unknown.branch@nnmfb.test', '08030000008', 'ft_officer', 'No Such Branch', 'ST-NOBR', 'OC-8', 'active'],
-            ['Inactive Person', 'inactive.person@nnmfb.test', '08030000009', 'submitter', 'Victoria Island', 'ST-INACT', 'OC-9', 'inactive'],
-            ['Missing Status', 'missing.status@nnmfb.test', '08030000010', 'submitter', 'Victoria Island', 'ST-NOSTAT', 'OC-10', ''],
-            ['Staff Clash', 'staff.clash@nnmfb.test', '08030000011', 'submitter', 'Victoria Island', 'existing-staff', 'OC-11', 'active'],
-            ['Staff A', 'staff.a@nnmfb.test', '08030000012', 'submitter', 'Victoria Island', 'ST-SAME', 'OC-12', 'active'],
-            ['Staff B', 'staff.b@nnmfb.test', '08030000013', 'submitter', 'Victoria Island', 'st-same', 'OC-13', 'active'],
-            ['No Branch', 'no.branch@nnmfb.test', '08030000014', 'submitter', '', 'ST-NOBRANCH', 'OC-14', 'active'],
+            ['New Person', 'new.person@nnmfb.test', '08030000001', 'supervisor', 'victoria island', 'ST-NEW', 'OC-NEW', 'active'],
+            ['Already There', 'already.there@nnmfb.test', '08030000002', 'supervisor', 'Victoria Island', 'ST-OTHER', 'OC-2', 'active'],
+            ['Bad Email', 'not-an-email', '08030000003', 'supervisor', 'Victoria Island', 'ST-BAD', 'OC-3', 'active'],
+            ['', 'missing.name@nnmfb.test', '08030000004', 'supervisor', 'Victoria Island', 'ST-NONAME', 'OC-4', 'active'],
+            ['Dup First', 'dup.file@nnmfb.test', '08030000005', 'supervisor', 'Victoria Island', 'ST-D1', 'OC-5', 'active'],
+            ['Dup Second', 'Dup.File@nnmfb.test', '08030000006', 'supervisor', 'Victoria Island', 'ST-D2', 'OC-6', 'active'],
+            ['Loan Person', 'loan.officer@nnmfb.test', '08030000007', 'relationship_manager', 'Victoria Island', 'ST-LOAN', 'OC-7', 'active'],
+            ['Unknown Branch', 'unknown.branch@nnmfb.test', '08030000008', 'supervisor', 'No Such Branch', 'ST-NOBR', 'OC-8', 'active'],
+            ['Inactive Person', 'inactive.person@nnmfb.test', '08030000009', 'supervisor', 'Victoria Island', 'ST-INACT', 'OC-9', 'inactive'],
+            ['Missing Status', 'missing.status@nnmfb.test', '08030000010', 'supervisor', 'Victoria Island', 'ST-NOSTAT', 'OC-10', ''],
+            ['Staff Clash', 'staff.clash@nnmfb.test', '08030000011', 'supervisor', 'Victoria Island', 'existing-staff', 'OC-11', 'active'],
+            ['Staff A', 'staff.a@nnmfb.test', '08030000012', 'supervisor', 'Victoria Island', 'ST-SAME', 'OC-12', 'active'],
+            ['Staff B', 'staff.b@nnmfb.test', '08030000013', 'supervisor', 'Victoria Island', 'st-same', 'OC-13', 'active'],
+            ['No Branch', 'no.branch@nnmfb.test', '08030000014', 'supervisor', '', 'ST-NOBRANCH', 'OC-14', 'active'],
         ]);
 
         $admin = $this->superAdmin();
@@ -81,7 +87,7 @@ class UserImportTest extends TestCase
         $html = $this->actingAs($admin)
             ->get(route('admin.users.import.preview'))
             ->assertOk()
-            ->assertSee('Unknown role "Loan Officer"')
+            ->assertSee('Role "relationship_manager" was skipped.')
             ->assertSee('Unknown branch "No Such Branch"')
             ->assertSee('Email already exists.')
             ->assertSee('Email is not valid.')
@@ -101,7 +107,7 @@ class UserImportTest extends TestCase
             'missing.name@nnmfb.test' => 'error',
             'dup.file@nnmfb.test' => 'new',
             'Dup.File@nnmfb.test' => 'error',
-            'loan.officer@nnmfb.test' => 'error',
+            'loan.officer@nnmfb.test' => 'skipped',
             'unknown.branch@nnmfb.test' => 'error',
             'inactive.person@nnmfb.test' => 'skipped',
             'missing.status@nnmfb.test' => 'error',
@@ -137,8 +143,8 @@ class UserImportTest extends TestCase
         $admin = $this->superAdmin();
         $this->actingAs($admin)->post(route('admin.users.import.store'), [
             'file' => $this->csv([
-                ['New Person', 'new.person@nnmfb.test', '08031111111', 'submitter', 'victoria island', 'ST-NEW', 'OC-KEEP', 'active'],
-                ['Already There', 'already.there@nnmfb.test', '08032222222', 'submitter', 'Victoria Island', 'ST-SKIP', 'OC-SKIP', 'active'],
+                ['New Person', 'new.person@nnmfb.test', '08031111111', 'supervisor', 'victoria island', 'ST-NEW', 'OC-KEEP', 'active'],
+                ['Already There', 'already.there@nnmfb.test', '08032222222', 'supervisor', 'Victoria Island', 'ST-SKIP', 'OC-SKIP', 'active'],
             ]),
         ])->assertRedirect(route('admin.users.import.preview'));
 
@@ -156,7 +162,7 @@ class UserImportTest extends TestCase
         $this->assertFalse($created->is_demo);
         $this->assertSame($branch->id, $created->branch_id);
         $this->assertSame('ST-NEW', $created->staff_id);
-        $this->assertTrue($created->hasRole('submitter'));
+        $this->assertTrue($created->hasRole('supervisor'));
 
         $existing->refresh();
         $this->assertSame('Original Name', $existing->name);
@@ -227,17 +233,19 @@ class UserImportTest extends TestCase
 
         $this->actingAs($admin)->post(route('admin.users.import.store'), [
             'file' => $this->csv([
-                ['Ada', 'ada.ft@nnmfb.test', '08030000021', 'Fund Transfer Officer', 'Victoria Island', 'ST-FT', 'OC-FT', 'active'],
-                ['Bola', 'bola.loan@nnmfb.test', '08030000022', 'Loan Officer', 'Victoria Island', 'ST-LOAN', 'OC-LOAN', 'active'],
+                ['Ada', 'ada.ft@nnmfb.test', '08030000021', 'audit', 'Victoria Island', 'ST-FT', 'OC-FT', 'active'],
+                ['Bola', 'bola.loan@nnmfb.test', '08030000022', 'relationship_manager', 'Victoria Island', 'ST-LOAN', 'OC-LOAN', 'active'],
             ]),
         ])->assertRedirect(route('admin.users.import.preview'));
 
         $preview = $this->actingAs($admin)->get(route('admin.users.import.preview'))->assertOk();
-        $preview->assertSee('value="ft_officer" selected', false);
+        $preview->assertSee('value="auditor" selected', false);
+        $preview->assertSee('value="'.UserImportService::ROLE_SKIP.'" selected', false);
+        $preview->assertDontSee('value="super_admin" selected', false);
         $preview->assertSee('data-outcome="new" data-email="ada.ft@nnmfb.test"', false);
-        $preview->assertSee('data-outcome="error" data-email="bola.loan@nnmfb.test"', false);
+        $preview->assertSee('data-outcome="skipped" data-email="bola.loan@nnmfb.test"', false);
 
-        $loanKey = $service->roleInputKey($service->normalizeRole('Loan Officer'));
+        $loanKey = $service->roleInputKey($service->normalizeRole('relationship_manager'));
         $this->actingAs($admin)->post(route('admin.users.import.refresh'), [
             'token' => session('user_import.upload.token'),
             'role_map' => [$loanKey => 'submitter'],
@@ -257,7 +265,7 @@ class UserImportTest extends TestCase
 
         $ft = User::query()->where('email', 'ada.ft@nnmfb.test')->firstOrFail();
         $loan = User::query()->where('email', 'bola.loan@nnmfb.test')->firstOrFail();
-        $this->assertTrue($ft->hasRole('ft_officer'));
+        $this->assertTrue($ft->hasRole('auditor'));
         $this->assertTrue($loan->hasRole('submitter'));
         $this->assertTrue($ft->must_change_password);
         $this->assertTrue($loan->must_change_password);
@@ -265,10 +273,10 @@ class UserImportTest extends TestCase
 
         $this->actingAs($admin)->post(route('admin.users.import.store'), [
             'file' => $this->csv([
-                ['Skip Me', 'skip.me@nnmfb.test', '08030000023', 'Loan Officer', 'Victoria Island', 'ST-SKIPME', 'OC-SKIP', 'active'],
+                ['Skip Me', 'skip.me@nnmfb.test', '08030000023', 'relationship_manager', 'Victoria Island', 'ST-SKIPME', 'OC-SKIP', 'active'],
             ]),
         ]);
-        $skipKey = $service->roleInputKey($service->normalizeRole('Loan Officer'));
+        $skipKey = $service->roleInputKey($service->normalizeRole('relationship_manager'));
         $this->actingAs($admin)->post(route('admin.users.import.commit'), [
             'token' => session('user_import.upload.token'),
             'confirm' => '1',
@@ -276,6 +284,72 @@ class UserImportTest extends TestCase
         ])->assertRedirect(route('admin.users.import.result'));
 
         $this->assertDatabaseMissing('users', ['email' => 'skip.me@nnmfb.test']);
+        Mail::assertSent(WelcomeUserMail::class, 2);
+    }
+
+    public function test_comma_separated_roles_use_one_portal_role_and_super_admin_stays_on_skip(): void
+    {
+        Mail::fake();
+        Branch::factory()->create(['name' => 'Victoria Island']);
+        $admin = $this->superAdmin();
+        $service = app(UserImportService::class);
+
+        $body = implode(',', UserImportService::HEADERS)."\n"
+            ."Ada,ada.multi@nnmfb.test,0801,\"supervisor, relationship_manager\",Victoria Island,ST-MULTI,OC-1,active\n"
+            ."Super Only,super.only@nnmfb.test,0802,super_admin,Victoria Island,ST-SUPER,OC-2,active\n"
+            ."Two Roles,two.roles@nnmfb.test,0803,\"admin,md_ceo\",Victoria Island,ST-TWO,OC-3,active\n"
+            ."Auditor,audit.person@nnmfb.test,0804,audit,Victoria Island,ST-AUD,OC-4,active\n";
+        $withBom = "\xEF\xBB\xBF".$body;
+        $parsed = $service->parse($withBom);
+        $this->assertSame('supervisor, relationship_manager', $parsed[0]['role']);
+        $this->assertSame('Victoria Island', $parsed[0]['branch']);
+        $this->assertSame('active', $parsed[0]['status']);
+
+        $unquoted = implode(',', UserImportService::HEADERS)."\n"
+            ."Bola,bola.multi@nnmfb.test,0805,supervisor,customer_service_officer,Victoria Island,ST-UNQ,OC-5,active\n";
+        $unquotedRow = $service->parse($unquoted)[0];
+        $this->assertSame('supervisor,customer_service_officer', $unquotedRow['role']);
+        $this->assertSame('Victoria Island', $unquotedRow['branch']);
+        $this->assertSame('ST-UNQ', $unquotedRow['staff_id']);
+        $this->assertSame('active', $unquotedRow['status']);
+
+        try {
+            $service->parse("email,name,phone,role,branch,staff_id,officer_code,status\n");
+            $this->fail('A header in a different order must be rejected.');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertStringContainsString('name,email,phone,role,branch,staff_id,officer_code,status', $e->getMessage());
+        }
+
+        $this->actingAs($admin)->post(route('admin.users.import.store'), [
+            'file' => UploadedFile::fake()->createWithContent('loan-users.csv', $withBom),
+        ])->assertRedirect(route('admin.users.import.preview'));
+
+        $preview = $this->actingAs($admin)->get(route('admin.users.import.preview'))->assertOk();
+        $preview->assertSee('value="supervisor" selected', false);
+        $preview->assertSee('value="auditor" selected', false);
+        $preview->assertSee('value="admin" selected', false);
+        $preview->assertSee('value="md_ceo" selected', false);
+        $preview->assertDontSee('value="super_admin" selected', false);
+        $preview->assertSee('Super Admin is never selected automatically.');
+        $preview->assertSee('data-outcome="new" data-email="ada.multi@nnmfb.test"', false);
+        $preview->assertSee('data-outcome="skipped" data-email="super.only@nnmfb.test"', false);
+        $preview->assertSee('data-outcome="error" data-email="two.roles@nnmfb.test"', false);
+        $preview->assertSee('data-outcome="new" data-email="audit.person@nnmfb.test"', false);
+        $preview->assertSee('more than one portal role');
+
+        $this->actingAs($admin)->post(route('admin.users.import.commit'), [
+            'token' => session('user_import.upload.token'),
+            'confirm' => '1',
+        ])->assertRedirect(route('admin.users.import.result'));
+
+        $ada = User::query()->where('email', 'ada.multi@nnmfb.test')->firstOrFail();
+        $this->assertTrue($ada->hasRole('supervisor'));
+        $this->assertFalse($ada->hasRole('super_admin'));
+        $this->assertTrue($ada->must_change_password);
+        $auditor = User::query()->where('email', 'audit.person@nnmfb.test')->firstOrFail();
+        $this->assertTrue($auditor->hasRole('auditor'));
+        $this->assertDatabaseMissing('users', ['email' => 'super.only@nnmfb.test']);
+        $this->assertDatabaseMissing('users', ['email' => 'two.roles@nnmfb.test']);
         Mail::assertSent(WelcomeUserMail::class, 2);
     }
 
@@ -288,7 +362,7 @@ class UserImportTest extends TestCase
 
         $this->actingAs($admin)->post(route('admin.users.import.store'), [
             'file' => $this->csv([
-                ['Branch Person', 'branch.person@nnmfb.test', '08030000031', 'submitter', 'Not A Branch', 'ST-BR', 'OC-BR', 'active'],
+                ['Branch Person', 'branch.person@nnmfb.test', '08030000031', 'supervisor', 'Not A Branch', 'ST-BR', 'OC-BR', 'active'],
             ]),
         ]);
 
@@ -345,6 +419,8 @@ class UserImportTest extends TestCase
             ->get(route('admin.users.import.result'))
             ->assertOk()
             ->assertSee('data-outcome="skipped" data-email="inactive.person@nnmfb.test"', false)
+            ->assertSee('data-outcome="failed" data-email="disabled.person@nnmfb.test"', false)
+            ->assertSee('Unrecognized status "disabled"')
             ->assertSee('not_sent');
     }
 
@@ -356,8 +432,8 @@ class UserImportTest extends TestCase
 
         $this->actingAs($admin)->post(route('admin.users.import.store'), [
             'file' => $this->csv([
-                ['First', 'first.mail@nnmfb.test', '08030000051', 'submitter', 'Victoria Island', 'ST-M1', 'OC-M1', 'active'],
-                ['Second', 'second.mail@nnmfb.test', '08030000052', 'ft_officer', 'Victoria Island', 'ST-M2', 'OC-M2', 'active'],
+                ['First', 'first.mail@nnmfb.test', '08030000051', 'supervisor', 'Victoria Island', 'ST-M1', 'OC-M1', 'active'],
+                ['Second', 'second.mail@nnmfb.test', '08030000052', 'audit', 'Victoria Island', 'ST-M2', 'OC-M2', 'active'],
             ]),
         ]);
 
@@ -370,7 +446,7 @@ class UserImportTest extends TestCase
         $second = User::query()->where('email', 'second.mail@nnmfb.test')->firstOrFail();
         $this->assertTrue($first->must_change_password);
         $this->assertTrue($second->must_change_password);
-        $this->assertTrue($second->hasRole('ft_officer'));
+        $this->assertTrue($second->hasRole('auditor'));
 
         $result = session('user_import.result');
         $this->assertSame(2, $result['counts']['created']);
@@ -399,7 +475,7 @@ class UserImportTest extends TestCase
 
         $this->actingAs($admin)->post(route('admin.users.import.store'), [
             'file' => $this->csv([
-                ['Held', 'held.person@nnmfb.test', '08030000061', 'submitter', 'Victoria Island', 'ST-HELD', 'OC-HELD', 'active'],
+                ['Held', 'held.person@nnmfb.test', '08030000061', 'md_ceo', 'Victoria Island', 'ST-HELD', 'OC-HELD', 'active'],
             ]),
         ]);
 
