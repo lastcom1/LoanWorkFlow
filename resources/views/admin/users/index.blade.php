@@ -2,11 +2,12 @@
 @section('title', 'Users')
 @section('heading', 'Users')
 @section('actions')
+<a class="btn btn-outline" href="{{ route('admin.users.import.show') }}">Import users</a>
 <a class="btn btn-gold" href="{{ route('admin.users.create') }}">Add user</a>
 @endsection
 @section('content')
 <div class="panel">
-<p class="help">Deactivating a user signs them out, clears remember-me, and blocks password reset. Resend welcome issues a new temporary password and requires a change on next sign-in.</p>
+<p class="help">Deactivating a user signs them out, clears remember-me, and blocks password reset. Resend welcome issues a new temporary password and requires a change on next sign-in. Import users loads a loan-portal CSV, previews every row, and creates accounts only after you confirm.</p>
 <table class="data">
 <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Branch</th><th>Status</th><th></th></tr></thead>
 <tbody>

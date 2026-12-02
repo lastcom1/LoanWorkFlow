@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\BranchController;
 use App\Http\Controllers\Admin\SettingsController;
 use App\Http\Controllers\Admin\UserController;
+use App\Http\Controllers\Admin\UserImportController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\Auth\ForcePasswordChangeController;
 use App\Http\Controllers\Auth\ForgotPasswordController;
@@ -78,6 +79,14 @@ Route::middleware(['auth', 'active'])->group(function () {
             Route::get('/users', [UserController::class, 'index'])->name('users.index');
             Route::get('/users/create', [UserController::class, 'create'])->name('users.create');
             Route::post('/users', [UserController::class, 'store'])->name('users.store');
+            Route::get('/users/import', [UserImportController::class, 'show'])->name('users.import.show');
+            Route::get('/users/import/template', [UserImportController::class, 'template'])->name('users.import.template');
+            Route::post('/users/import', [UserImportController::class, 'store'])->name('users.import.store');
+            Route::get('/users/import/preview', [UserImportController::class, 'preview'])->name('users.import.preview');
+            Route::post('/users/import/preview', [UserImportController::class, 'refresh'])->name('users.import.refresh');
+            Route::post('/users/import/commit', [UserImportController::class, 'commit'])->name('users.import.commit');
+            Route::get('/users/import/result', [UserImportController::class, 'result'])->name('users.import.result');
+            Route::get('/users/import/result/download', [UserImportController::class, 'download'])->name('users.import.download');
             Route::get('/users/{user}/edit', [UserController::class, 'edit'])->name('users.edit');
             Route::put('/users/{user}', [UserController::class, 'update'])->name('users.update');
             Route::post('/users/{user}/deactivate', [UserController::class, 'deactivate'])->name('users.deactivate');
