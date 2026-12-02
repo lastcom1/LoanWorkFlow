@@ -131,6 +131,7 @@ a:hover { color: var(--gold); }
   color: var(--navy);
 }
 
+.table-wrap { overflow-x: auto; }
 table.data {
   width: 100%;
   border-collapse: collapse;
@@ -225,6 +226,7 @@ input[type="password"],
 input[type="number"],
 input[type="datetime-local"],
 input[type="url"],
+input[type="file"],
 select,
 textarea {
   width: 100%;
